@@ -6,7 +6,7 @@ Computes a distance matrix for categorical variables with support for validation
 }
 \usage{
 cdist(x, response = NULL, validate_x = NULL, method = "tot_var_dist",
-      commensurable = FALSE, weights = 1)
+      commensurable = TRUE, weights = 1)
 }
 \arguments{
   \item{x}{A data frame or matrix of categorical variables (factors).}

@@ -1,4 +1,4 @@
-cdist<-function(x,response=NULL,validate_x=NULL,method="tot_var_dist", commensurable = FALSE, weights=1){
+cdist<-function(x,response=NULL,validate_x=NULL,method="tot_var_dist", commensurable = TRUE, weights=1){
   
   full_delta <- NULL
   level_stop <- NULL
@@ -201,12 +201,38 @@ cdist<-function(x,response=NULL,validate_x=NULL,method="tot_var_dist", commensur
       
     }
   }
+  
+  to_dissimilarity <- function(dist_matrix, reference = NULL) {
+    # If square and symmetric → convert to "dist"
+    if (nrow(dist_matrix) == ncol(dist_matrix) &&
+        isTRUE(all.equal(dist_matrix, t(dist_matrix), tolerance = 1e-10))) {
+      
+      d <- as.dist(dist_matrix)
+      class(d) <- c("dissimilarity", "dist")
+      
+      # Copy optional attributes from a reference object if provided
+      if (!is.null(reference)) {
+        for (att in intersect(names(attributes(reference)), 
+                              c("Labels", "Size", "Diag", "Upper"))) {
+          attr(d, att) <- attr(reference, att)
+        }
+      }
+      
+    } else {
+      # Rectangular: cannot coerce to 'dist', keep as matrix
+      d <- dist_matrix
+      class(d) <- c("dissimilarity", "matrix")
+    }
+    
+    return(d)
+  }
+  
   # print(dim(distance_mat))
   # if(is.null(out_delta)){
   #    return(distance_mat)
   #  }else{
   out_catdist = list()
-  out_catdist$distance_mat = distance_mat
+  out_catdist$distance_mat<- to_dissimilarity(distance_mat)
   out_catdist$delta = delta
   out_catdist$delta_ms = delta_ms
   out_catdist$delta_names = delta_names

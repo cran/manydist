@@ -6,7 +6,7 @@ Computes pairwise distances between observations described by numeric and/or cat
 }
 \usage{
 mdist(x, validate_x = NULL, response = NULL, distance_cont = "manhattan", 
-      distance_cat = "tot_var_dist", commensurable = FALSE, scaling_cont = "none",
+      distance_cat = "tot_var_dist", commensurable = TRUE, scaling_cont = "none",
       ncomp = ncol(x), threshold = NULL, preset = "custom")
 }
 \arguments{
@@ -23,9 +23,8 @@ mdist(x, validate_x = NULL, response = NULL, distance_cont = "manhattan",
     \itemize{
       \item{\code{"custom"} (default): Use specified distance metrics and parameters}
       \item{\code{"gower"}: Gower's distance for mixed data}
-      \item{\code{"unbiased_dependent"}: Total variation distance for categorical and Manhattan for standardized continuous}
+      \item{\code{"unbiased_dependent"}: Commensurable distance}
       \item{\code{"euclidean_onehot"}: Euclidean distance on one-hot encoded categorical and standardized continuous}
-      \item{\code{"catdissim"}: Matching distance for categorical and Manhattan for standardized continuous}
     }
   }
 }

@@ -5,7 +5,7 @@
 Computes a distance matrix for continuous data with support for multiple distance metrics, scaling methods, dimensionality reduction, and validation data. The function implements various distance calculation approaches as described in van de Velden et al. (2024), including options for commensurable distances and variable weighting.
 }
 \usage{
-ndist(x, validate_x = NULL, commensurable = FALSE, method = "manhattan",
+ndist(x, validate_x = NULL, commensurable = TRUE, method = "manhattan",
       sig = NULL, scaling = "none", ncomp = ncol(x), threshold = NULL,
       weights = rep(1, ncol(x)))
 }
