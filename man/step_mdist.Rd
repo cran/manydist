@@ -22,7 +22,9 @@ step_mdist(
   train_predictors = NULL,
   preprocessor = NULL,
   skip = FALSE,
-  id = recipes::rand_id("mdist")
+  id = recipes::rand_id("mdist"),
+  block_comm = FALSE,
+  comm_eps = NULL
 )
 }
 \arguments{
@@ -49,7 +51,7 @@ never use the outcome.}
 
 \item{preset}{Character string specifying the distance preset passed to
 [mdist()]. Available values include `"custom"`, `"gower"`,
-`"unbiased_dependent"`, `"u_dep"`, `"u_indep"`, `"u_mix"`, `"hl"`,
+`"unbiased_dependent"`, `"u_dep"`, `"u_dep_bw"`, `"u_indep"`, `"u_mix"`, `"hl"`,
 `"gudmm"`, `"dkss"`, `"mod_gower"`, and `"euclidean"`. Preset parameters
 are normally fixed by the selected preset. The exception is `method_num`
 for `preset = "euclidean"` when all predictors selected by the step are
@@ -65,20 +67,21 @@ preprocessing. Supported values are `"none"` for no preprocessing,
 `"std"` for standard-deviation scaling, `"range"` for range scaling,
 `"robust"` for inter-quartile-range-based scaling, and `"pc_scores"` for
 principal-component score scaling. With `preset = "custom"`, `NULL`
-defaults to `"none"`. With `preset = "euclidean"`, the default is `"std"`;
-when all predictors selected by the step are numeric, an explicitly
-supplied value can override that default.}
+defaults to `"none"`. Named presets choose their own preprocessing:
+`"u_indep"` and `"u_mix"` use `"none"`, while `"euclidean"` and `"hl"`
+use `"std"`. With `preset = "euclidean"` and all selected predictors
+numeric, an explicitly supplied value can override the preset's default.}
 
-\item{commensurable}{Logical. If `TRUE`, dissimilarities are scaled so that
-the average contribution of each variable to the overall distance is equal
-to 1, when supported by the selected distance specification.}
+\item{commensurable}{Logical. If `TRUE`, request equal mean contributions
+for variables with positive training means, where supported.}
 
 \item{ncomp}{Integer or `NULL`. Number of principal components to retain
-when `method_num = "pc_scores"`. If `NULL`, all available components are
-used unless `threshold` is supplied and supported by the underlying method.}
+when `method_num = "pc_scores"` or `preset = "u_dep_bw"`. If `NULL`, all
+available components are used unless `threshold` is supplied and supported
+by the underlying method.}
 
 \item{threshold}{Numeric or `NULL`. Optional cumulative variance threshold
-used when `method_num = "pc_scores"`.}
+used when `method_num = "pc_scores"` or `preset = "u_dep_bw"`.}
 
 \item{columns}{Names of columns selected at prep time. Used internally by
 recipes.}
@@ -96,6 +99,16 @@ training observations.}
 should be skipped when baking new data.}
 
 \item{id}{Character string. Unique step identifier.}
+
+\item{block_comm}{Logical, default `FALSE`. Passed to [mdist()]. With
+`method_num = "pc_scores"` and `commensurable = TRUE`, `TRUE` whitens
+the retained PCs and commensurates their complete numerical Manhattan
+distance as one block. Categorical contributions remain variable-wise.}
+
+\item{comm_eps}{Optional positive lower bound for variable-wise training
+means, passed to [mdist()]. Defaults to `NULL` (no lower bound). A
+variable below the bound contributes less than 1 on average. The bound
+does not apply to a jointly scaled numerical block.}
 }
 \value{
 An updated recipe with a manydist step.

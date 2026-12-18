@@ -28,7 +28,7 @@
 #'   never use the outcome.
 #' @param preset Character string specifying the distance preset passed to
 #'   [mdist()]. Available values include `"custom"`, `"gower"`,
-#'   `"unbiased_dependent"`, `"u_dep"`, `"u_indep"`, `"u_mix"`, `"hl"`,
+#'   `"unbiased_dependent"`, `"u_dep"`, `"u_dep_bw"`, `"u_indep"`, `"u_mix"`, `"hl"`,
 #'   `"gudmm"`, `"dkss"`, `"mod_gower"`, and `"euclidean"`. Preset parameters
 #'   are normally fixed by the selected preset. The exception is `method_num`
 #'   for `preset = "euclidean"` when all predictors selected by the step are
@@ -42,17 +42,26 @@
 #'   `"std"` for standard-deviation scaling, `"range"` for range scaling,
 #'   `"robust"` for inter-quartile-range-based scaling, and `"pc_scores"` for
 #'   principal-component score scaling. With `preset = "custom"`, `NULL`
-#'   defaults to `"none"`. With `preset = "euclidean"`, the default is `"std"`;
-#'   when all predictors selected by the step are numeric, an explicitly
-#'   supplied value can override that default.
-#' @param commensurable Logical. If `TRUE`, dissimilarities are scaled so that
-#'   the average contribution of each variable to the overall distance is equal
-#'   to 1, when supported by the selected distance specification.
+#'   defaults to `"none"`. Named presets choose their own preprocessing:
+#'   `"u_indep"` and `"u_mix"` use `"none"`, while `"euclidean"` and `"hl"`
+#'   use `"std"`. With `preset = "euclidean"` and all selected predictors
+#'   numeric, an explicitly supplied value can override the preset's default.
+#' @param commensurable Logical. If `TRUE`, request equal mean contributions
+#'   for variables with positive training means, where supported.
+#' @param comm_eps Optional positive lower bound for variable-wise training
+#'   means, passed to [mdist()]. Defaults to `NULL` (no lower bound). A
+#'   variable below the bound contributes less than 1 on average. The bound
+#'   does not apply to a jointly scaled numerical block.
+#' @param block_comm Logical, default `FALSE`. Passed to [mdist()]. With
+#'   `method_num = "pc_scores"` and `commensurable = TRUE`, `TRUE` whitens
+#'   the retained PCs and commensurates their complete numerical Manhattan
+#'   distance as one block. Categorical contributions remain variable-wise.
 #' @param ncomp Integer or `NULL`. Number of principal components to retain
-#'   when `method_num = "pc_scores"`. If `NULL`, all available components are
-#'   used unless `threshold` is supplied and supported by the underlying method.
+#'   when `method_num = "pc_scores"` or `preset = "u_dep_bw"`. If `NULL`, all
+#'   available components are used unless `threshold` is supplied and supported
+#'   by the underlying method.
 #' @param threshold Numeric or `NULL`. Optional cumulative variance threshold
-#'   used when `method_num = "pc_scores"`.
+#'   used when `method_num = "pc_scores"` or `preset = "u_dep_bw"`.
 #' @param columns Names of columns selected at prep time. Used internally by
 #'   recipes.
 #' @param response_col Name of the outcome selected at prep time when it is
@@ -149,10 +158,13 @@ step_mdist <- function(
     train_predictors = NULL,
     preprocessor     = NULL,
     skip             = FALSE,
-    id               = recipes::rand_id("mdist")
+    id               = recipes::rand_id("mdist"),
+    block_comm       = FALSE,
+    comm_eps         = NULL
 ) {
 
   commensurable_missing <- missing(commensurable)
+  .check_comm_eps(comm_eps)
   output <- rlang::arg_match0(output, c("distance_to_training", "pairwise"))
 
   if (!is.logical(response_used) || length(response_used) != 1L ||
@@ -164,7 +176,7 @@ step_mdist <- function(
     method_num <- if (identical(preset, "custom")) {
       "none"
     } else {
-      "std"
+      NULL
     }
   }
 
@@ -184,6 +196,8 @@ step_mdist <- function(
       method_cat       = method_cat,
       method_num       = method_num,
       commensurable    = commensurable,
+      block_comm       = block_comm,
+      comm_eps         = comm_eps,
       ncomp            = ncomp,
       threshold        = threshold,
       columns          = columns,
@@ -203,7 +217,7 @@ step_mdist_new <- function(terms, role, trained,
                            ncomp, threshold,
                            columns, response_col,
                            train_predictors, preprocessor,
-                           skip, id) {
+                           skip, id, block_comm = FALSE, comm_eps = NULL) {
   recipes::step(
     subclass         = "mdist",
     terms            = terms,
@@ -215,6 +229,8 @@ step_mdist_new <- function(terms, role, trained,
     method_cat       = method_cat,
     method_num       = method_num,
     commensurable    = commensurable,
+    block_comm       = block_comm,
+    comm_eps         = comm_eps,
     ncomp            = ncomp,
     threshold        = threshold,
     columns          = columns,
@@ -230,7 +246,7 @@ step_mdist_new <- function(terms, role, trained,
 .step_mdist_is_response_aware <- function(preset, method_cat) {
   preset <- .normalize_preset(preset)
 
-  if (preset %in% c("unbiased_dependent", "u_dep", "u_mix")) {
+  if (preset %in% c("unbiased_dependent", "u_dep", "u_dep_bw", "u_mix")) {
     return(TRUE)
   }
 
@@ -299,6 +315,8 @@ prep.step_mdist <- function(x, training, info = NULL, ...) {
     method_cat = x$method_cat,
     method_num = x$method_num,
     commensurable = x$commensurable,
+    block_comm = x$block_comm %||% FALSE,
+    comm_eps = x$comm_eps,
     ncomp = ncomp,
     threshold = x$threshold,
     preset = x$preset
@@ -320,6 +338,8 @@ prep.step_mdist <- function(x, training, info = NULL, ...) {
     method_cat = preprocessor$method_cat,
     method_num = preprocessor$method_num,
     commensurable = preprocessor$commensurable,
+    block_comm = preprocessor$block_comm,
+    comm_eps = preprocessor$comm_eps,
     ncomp            = ncomp,
     threshold        = x$threshold,
     columns          = col_names,

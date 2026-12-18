@@ -1,5 +1,6 @@
 cdist <- function(x, response = NULL, validate_x = NULL,
-                  method = "tvd", commensurable = TRUE, weights = 1) {
+                  method = "tvd", commensurable = TRUE, weights = 1,
+                  comm_eps = NULL) {
 
   full_delta  <- NULL
   level_stop  <- NULL
@@ -127,6 +128,7 @@ cdist <- function(x, response = NULL, validate_x = NULL,
         x = x,
         validate_x = validate_x,
         commensurable = commensurable,
+        comm_eps = comm_eps,
         scaling = method,
         weights = 1
       )
@@ -155,7 +157,7 @@ cdist <- function(x, response = NULL, validate_x = NULL,
       if (isTRUE(commensurable)) {
 
         distance_mat <- commensurability_for_cat(
-          x = x, y = y, validate_x = validate_x, delta = delta
+          x = x, y = y, validate_x = validate_x, delta = delta, comm_eps = comm_eps
         )
 
       } else {
@@ -213,7 +215,7 @@ cdist <- function(x, response = NULL, validate_x = NULL,
     if (isTRUE(commensurable)) {
 
       distance_mat <- commensurability_for_cat(
-        x = x, y = y, validate_x = validate_x, delta = delta
+        x = x, y = y, validate_x = validate_x, delta = delta, comm_eps = comm_eps
       )
 
     } else {

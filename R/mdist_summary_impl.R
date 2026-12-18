@@ -117,7 +117,7 @@ mdist_summary_impl <- function(object, ...) {
 
   msg <- if (has_cont && has_cat) {
     paste0(
-      if (isTRUE(p$commensurable)) "Commensurable" else "Non-commensurable",
+      if (!is.null(p$comm_eps)) "Weight-capped" else if (isTRUE(p$commensurable)) "Commensurable" else "Non-commensurable",
       " mixed-type distance using ",
       p$method_num %||% "<unspecified>",
       " numerical preprocessing and ",
@@ -140,6 +140,9 @@ mdist_summary_impl <- function(object, ...) {
     "Empty or untyped distance object."
   }
 
-  cat(msg, "\n")
+  writeLines(strwrap(msg, width = getOption("width", 80L)))
+  if (!is.null(p$comm_eps)) {
+    cat("Minimum mean dissimilarity for variable-wise weighting:", p$comm_eps, "\n")
+  }
   invisible(object)
 }

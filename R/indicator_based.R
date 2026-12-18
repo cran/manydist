@@ -1,4 +1,4 @@
-indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "none", weights = 1) {
+indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "none", weights = 1, comm_eps = NULL) {
   factor_name = NULL
   delta = NULL
   by_var_dist = NULL
@@ -40,7 +40,8 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                               Zs = Z_list,
                                               by_var_dist = map2(.x = Z_list, .y = delta,
                                                                  ~as.matrix(.x) %*% .y %*% t(as.matrix(.x))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                              mean_by_var_dist = map2_dbl(Z_list, delta, ~.commensurability_denominator(
+                                                .mean_categorical_training_distance(.x, .y), comm_eps)),
                                               comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
       } else {
         validate_Z_list = map2(.x = validate_x, .y = prep_list,
@@ -54,63 +55,38 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                                                  .f = function(a, b, c) {
                                                                    return(as.matrix(c) %*% b %*% t(as.matrix(a)))
                                                                  }),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                              mean_by_var_dist = map2_dbl(Z_list, delta, ~.commensurability_denominator(
+                                                .mean_categorical_training_distance(.x, .y), comm_eps)),
                                               comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
       }
       cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
     }
-  } else if (scaling == "st_dev") {
-    qs_vec = unlist(map(as_tibble(x), function(x) {
-      as.vector(rep(nlevels(x), nlevels(x)))
-    }))
-    qs_diag = diag(1/sqrt(unlist(qs_vec)))
-    prep_c_Z = prep(step_center(step_dummy(recipe(as_tibble(x), ~.),
-                                           all_predictors(), one_hot = TRUE), all_predictors()), training = x)
-    c_Z = as.matrix(bake(prep_c_Z, new_data = NULL))
-    S = (1/nrow(c_Z)) * t(c_Z) %*% c_Z
-    inv_sq_S_d = diag(1/sqrt(diag(S)))
-    prep_Z = prep(step_dummy(recipe(x, ~.), all_nominal(), one_hot = TRUE), training = x)
-    Z = as.matrix(bake(prep_Z, new_data = NULL))
-    Z = apply(Z, 2, as.numeric)
-    delta_ms <- inv_sq_S_d %*% qs_diag %*% delta_m %*% inv_sq_S_d
-    if (!commensurable) {
-      if (is.null(validate_x)) {
-        cat_dist_mat = Z %*% delta_ms %*% t(Z)
-      } else {
-        val_Z = as.matrix(bake(prep_Z, new_data = validate_x))
-        val_Z = apply(val_Z, 2, as.numeric)
-        cat_dist_mat = val_Z %*% delta_ms %*% t(Z)
-      }
+  } else if (scaling %in% c("st_dev", "cat_dis", "mca")) {
+    # All three use training frequencies, but only st_dev scales the
+    # individual dummy columns before taking their Manhattan distance.
+    prep_Z <- recipe(~ ., data = x) |>
+      step_dummy(all_nominal(), one_hot = TRUE) |>
+      prep(training = x)
+    Z <- as.matrix(bake(prep_Z, new_data = NULL))
+    freq <- colMeans(Z)
+    counts <- vapply(x, nlevels, integer(1))
+    q <- rep(counts, counts)
+    if (scaling == "st_dev") {
+      scale <- 1 / sqrt(q * freq * (1 - freq))
+      delta_ms <- delta_m * outer(scale, scale, "+")
     } else {
-      Z_prep_list = map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
-                                            all_predictors(), one_hot = TRUE), training = as_tibble(.x)))
-      Z_list = map(Z_prep_list, ~bake(.x, new_data = NULL))
-      Q = map_dbl(x, nlevels)
-      levels_identifier = rep(names(Q), times = as.vector(Q))
-      if (is.null(validate_x)) {
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_ms[levels_identifier == .x,
-                                                                                                levels_identifier == .x])),
-                                              Zs = Z_list,
-                                              by_var_dist = map2(.x = Z_list, .y = delta,
-                                                                 ~as.matrix(.x) %*% .y %*% t(as.matrix(.x))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-        cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
-      } else {
-        val_Z_list = map2(.x = Z_prep_list, .y = validate_x,
-                          ~bake(.x, new_data = as_tibble(.y)))
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_ms[levels_identifier == .x,
-                                                                                                levels_identifier == .x])),
-                                              Zs = Z_list,
-                                              val_Zs = val_Z_list,
-                                              by_var_dist = pmap(.l = list(a = Z_list, b = delta, c = val_Z_list),
-                                                                 function(a, b, c) as.matrix(c) %*% b %*% t(as.matrix(a))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-        cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
-      }
+      # The two-sided category scalings each include 1/q per variable.
+      variance <- if (scaling == "mca") freq else freq * (1 - freq)
+      scale <- 1 / sqrt(q * variance)
+      delta_ms <- delta_m * outer(scale, scale)
+    }
+    if (commensurable) {
+      cat_dist_mat <- commensurability_for_cat(
+        x = x, validate_x = validate_x, delta = delta_ms, comm_eps = comm_eps
+      )
+    } else {
+      val_Z <- if (is.null(validate_x)) Z else as.matrix(bake(prep_Z, new_data = validate_x))
+      cat_dist_mat <- val_Z %*% delta_ms %*% t(Z)
     }
   } else if (scaling == "HL") {
     eta_vec = map(as_tibble(x), function(x = .x) {
@@ -144,7 +120,8 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                                                                                 levels_identifier == .x])),
                                               by_var_dist = map2(.x = Z_list, .y = delta,
                                                                  ~as.matrix(.x) %*% .y %*% t(as.matrix(.x))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                              mean_by_var_dist = map2_dbl(Z_list, delta, ~.commensurability_denominator(
+                                                .mean_categorical_training_distance(.x, .y), comm_eps)),
                                               comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
       } else {
         prep_Z_list = map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
@@ -160,62 +137,8 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                               val_Zs = val_Z_list,
                                               by_var_dist = pmap(.l = list(a = Z_list, b = delta, c = val_Z_list),
                                                                  function(a, b, c) as.matrix(c) %*% b %*% t(as.matrix(a))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-      }
-      cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
-    }
-  } else if (scaling == "cat_dis") {
-    qs_vec = unlist(map(as_tibble(x), function(x) {
-      as.vector(rep(nlevels(x), nlevels(x)))
-    }))
-    qs_diag = diag(1/unlist(qs_vec))
-    c_Z = as.matrix(bake(prep(step_center(step_dummy(recipe(as_tibble(x), ~.),
-                                                     all_predictors(), one_hot = TRUE), all_predictors()), training = x), new_data = NULL))
-    S = (1/nrow(c_Z)) * t(c_Z) %*% c_Z
-    inv_sq_S_d = diag(1/sqrt(diag(S)))
-    prep_Z = prep(step_dummy(recipe(x, ~.), all_nominal(), one_hot = TRUE), training = x)
-    Z = as.matrix(bake(prep_Z, new_data = NULL))
-    Z = apply(Z, 2, as.numeric)
-    Zs = Z %*% inv_sq_S_d %*% diag(1/sqrt(unlist(qs_vec)))
-    delta_ms = (qs_diag %*% inv_sq_S_d %*% delta_m %*% inv_sq_S_d)
-    if (!commensurable) {
-      if (is.null(validate_x)) {
-        cat_dist_mat = Z %*% delta_ms %*% t(Z)
-      } else {
-        val_Z = as.matrix(bake(prep_Z, new_data = validate_x))
-        val_Z = apply(val_Z, 2, as.numeric)
-        cat_dist_mat = val_Z %*% delta_ms %*% t(Z)
-      }
-    } else {
-      if (is.null(validate_x)) {
-        prep_Z_list = map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
-                                              all_predictors(), one_hot = TRUE), training = as_tibble(.x)))
-        Z_list = map(prep_Z_list, ~bake(.x, new_data = NULL))
-        Q = map_dbl(x, nlevels)
-        levels_identifier = rep(names(Q), times = as.vector(Q))
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_ms[levels_identifier == .x,
-                                                                                                levels_identifier == .x])),
-                                              by_var_dist = map2(.x = Z_list, .y = delta,
-                                                                 ~as.matrix(.x) %*% .y %*% t(as.matrix(.x))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-      } else {
-        prep_Z_list = map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
-                                              all_predictors(), one_hot = TRUE), training = as_tibble(.x)))
-        Z_list = map(prep_Z_list, ~bake(.x, new_data = NULL))
-        val_Z_list = map2(.x = prep_Z_list, .y = validate_x,
-                          ~bake(.x, new_data = as_tibble(.y)))
-        Q = map_dbl(x, nlevels)
-        levels_identifier = rep(names(Q), times = as.vector(Q))
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_ms[levels_identifier == .x,
-                                                                                                levels_identifier == .x])),
-                                              val_Zs = val_Z_list,
-                                              by_var_dist = pmap(.l = list(a = Z_list, b = delta, c = val_Z_list),
-                                                                 function(a, b, c) as.matrix(c) %*% b %*% t(as.matrix(a))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                              mean_by_var_dist = map2_dbl(Z_list, delta, ~.commensurability_denominator(
+                                                .mean_categorical_training_distance(.x, .y), comm_eps)),
                                               comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
       }
       cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
@@ -240,7 +163,7 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
         # FIX: Use the already-created prep_Z instead of recreating it
         val_Z = as.matrix(bake(prep_Z, new_data = validate_x))
         val_Zs = (val_Z %*% diag(unlist(eta_vec)))
-        cat_dist_mat = as.matrix(Rfast::dista(xnew = val_Zs, x = Zs, type = "euclidean"))
+        cat_dist_mat = .cross_euclidean_distance(xnew = val_Zs, x = Zs)
       }
     } else {
       if (is.null(validate_x)) {
@@ -254,7 +177,8 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                                eta = eta_vec,
                                                scaled_Zs = map2(Zs, eta, ~as.matrix(.x) %*% diag(.y)),
                                                by_var_dist = map(scaled_Zs, ~as.matrix(daisy(.x, metric = "euclidean", warnType = FALSE))),
-                                               mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                               mean_by_var_dist = map2_dbl(Zs, eta, ~.commensurability_denominator(
+                                                 .mean_indicator_training_distance(.x, .y), comm_eps)),
                                                comm_dist = map2(by_var_dist, mean_by_var_dist, ~.x/.y))
       } else {
         prep_Z_list <- map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
@@ -272,62 +196,12 @@ indicator_based <- function(x, validate_x, commensurable = FALSE, scaling = "non
                                                scaled_Zs = map2(Zs, eta, ~as.matrix(.x) %*% diag(.y)),
                                                scaled_val_Zs = map2(val_Zs, eta, ~as.matrix(.x) %*% diag(.y)),
                                                by_var_dist = map2(.x = scaled_val_Zs, .y = scaled_Zs,
-                                                                  ~as.matrix(Rfast::dista(xnew = .x, x = .y, type = "euclidean"))),
-                                               mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
+                                                                  ~.cross_euclidean_distance(xnew = .x, x = .y)),
+                                               mean_by_var_dist = map2_dbl(Zs, eta, ~.commensurability_denominator(
+                                                 .mean_indicator_training_distance(.x, .y), comm_eps)),
                                                comm_dist = map2(by_var_dist, mean_by_var_dist, ~.x/.y))
       }
       cat_dist_mat <- Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
-    }
-  } else if (scaling == "mca") {
-    qs_vec <- unlist(map(as_tibble(dplyr::select(x, where(is.factor))), function(x) {
-      as.vector(rep(nlevels(x), nlevels(x)))
-    }))
-    prep_Z <- prep(step_dummy(step_rm(recipe(x, ~.), all_numeric_predictors()),
-                              all_nominal(), one_hot = TRUE), training = x)
-    Z = as.matrix(bake(prep_Z, new_data = NULL))
-    Z <- apply(Z, 2, as.numeric)
-    D_p <- diag(colSums(Z)/nrow(Z))
-    inv_sq_D_p <- diag(1/sqrt(diag(D_p)))
-    delta_ms <- inv_sq_D_p %*% delta_m %*% inv_sq_D_p
-    if (!commensurable) {
-      if (is.null(validate_x)) {
-        cat_dist_mat = Z %*% inv_sq_D_p %*% delta_m %*% inv_sq_D_p %*% t(Z)
-      } else {
-        val_Z = as.matrix(bake(prep_Z, new_data = validate_x))
-        val_Z <- apply(val_Z, 2, as.numeric)
-        cat_dist_mat = val_Z %*% inv_sq_D_p %*% delta_m %*% inv_sq_D_p %*% t(Z)
-      }
-    } else {
-      prep_Z_list = map(x, ~prep(step_dummy(recipe(as_tibble(.x), ~.),
-                                            all_predictors(), one_hot = TRUE), training = as_tibble(.x)))
-      Z_list = map(prep_Z_list, ~bake(.x, new_data = NULL))
-      Q = map_dbl(x, nlevels)
-      levels_identifier = rep(names(Q), times = as.vector(Q))
-      if (is.null(validate_x)) {
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_m[levels_identifier == .x,
-                                                                                               levels_identifier == .x])),
-                                              Zs = Z_list,
-                                              by_var_dist = map2(.x = Z_list, .y = delta,
-                                                                 ~as.matrix(.x) %*% .y %*% t(as.matrix(.x))),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-      } else {
-        val_Z_list = map2(.x = prep_Z_list, .y = validate_x,
-                          ~bake(.x, new_data = as_tibble(.y)))
-        commensurable_dist_structure = mutate(tibble(factor_name = names(Q)),
-                                              delta = map(.x = factor_name, ~as.matrix(delta_m[levels_identifier == .x,
-                                                                                               levels_identifier == .x])),
-                                              Zs = Z_list,
-                                              val_Zs = val_Z_list,
-                                              by_var_dist = pmap(.l = list(a = Z_list, b = delta, c = val_Z_list),
-                                                                 .f = function(a, b, c) {
-                                                                   return(as.matrix(c) %*% b %*% t(as.matrix(a)))
-                                                                 }),
-                                              mean_by_var_dist = map_dbl(by_var_dist, ~mean(.x)),
-                                              comm_dist = map2(.x = by_var_dist, .y = mean_by_var_dist, ~.x/.y))
-      }
-      cat_dist_mat = Reduce(`+`, pull(commensurable_dist_structure, comm_dist))
     }
   }
 

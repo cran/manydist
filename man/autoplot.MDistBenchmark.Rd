@@ -17,7 +17,9 @@
 
 \item{metric}{Character string selecting `"mad"`, `"relative_distance"`,
 `"mds_congruence"`, `"alienation"`, or `"ari"`. A specific ARI column,
-such as `"ari_pam"`, can also be supplied.}
+such as `"ari_pam"`, can also be supplied.
+`"mds_congruence"` and `"alienation"` require a benchmark fitted with
+`mds = TRUE`.}
 
 \item{cluster_method}{Optional clustering method used when `metric = "ari"`.
 If `NULL`, all available ARI metrics are shown, with one facet per
@@ -33,4 +35,15 @@ A `ggplot` object.
 \description{
 Draws an annotated triangular heatmap of the pairwise diagnostics from
 [benchmark_mdist()].
+}
+\details{
+The default fill gradient runs from coral (`#E76F51`) for lower values to
+blue (`#008CFF`) for higher values, with regular-weight white cell labels. To use
+another palette, add a fill scale to the returned plot.
+Self-comparisons on the main diagonal are left blank. ARI plots use fixed
+colour limits of 0 and 1, so the same ARI has the same colour across plots.
+Negative ARIs retain their numerical labels but use the low-end colour.
+The structurally empty first column and final row are omitted. The first
+method remains on the row axis, the final method on the column axis, and all
+pairwise values are retained, including in facets.
 }

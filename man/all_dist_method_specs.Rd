@@ -2,37 +2,49 @@
 % Please edit documentation in R/all_dist_method_specs.R
 \name{all_dist_method_specs}
 \alias{all_dist_method_specs}
-\title{Create a grid of `mdist()` method specifications}
+\title{Create a grid or table of `mdist()` method specifications}
 \usage{
 all_dist_method_specs(
-  mode = c("full", "presets_only", "response_aware_only"),
   method_cat = NULL,
   method_num = NULL,
   preset = NULL,
-  commensurable = NULL
+  commensurable = NULL,
+  methods = NULL
 )
 }
 \arguments{
-\item{mode}{Character string controlling the initial pool of specifications.
-Supported values are `"full"`, `"presets_only"`, and
-`"response_aware_only"`.}
-
 \item{method_cat}{Optional character vector restricting the categorical
-methods used in component-based specifications.}
+methods used in custom specifications.}
 
 \item{method_num}{Optional character vector restricting the numerical
-preprocessing methods used in component-based specifications.}
+preprocessing methods used in custom specifications.}
 
-\item{preset}{Optional character vector restricting preset-based
-specifications.}
+\item{preset}{`NULL` (the default) returns custom combinations only. A
+character vector selects named presets; `"all"` selects all named presets.
+Include `"custom"` explicitly to also return custom combinations, for
+example `c("all", "custom")`. Component filters apply only to custom rows.}
 
 \item{commensurable}{Optional logical vector restricting the commensurable
-values used in component-based specifications.}
+values used in custom specifications.}
+
+\item{methods}{Optional list of individual specifications. Outer list names
+are optional. Each element
+must be a named list containing a `preset`, or custom `method_cat`,
+`method_num`, `commensurable`, and optionally `block_comm` arguments.
+Both custom entries and commensurable presets may set `comm_eps` as in
+[mdist()]. Missing bounds are recorded as `NA` when this column is present.
+Omitted custom arguments use the defaults of [mdist()]. Each element becomes
+one row, in the supplied order. Supplied names become display labels;
+unnamed presets use their preset names, and unnamed custom entries receive
+`"custom_1"`, `"custom_2"`, and so on. Generated labels are made unique.
+Cannot be combined with the grid-selection arguments. Arguments not supported
+by [benchmark_mdist()] are rejected rather than silently discarded.}
 }
 \value{
 A tibble where each row represents one valid `mdist()` specification.
-  The tibble contains `spec_type`, `preset`, `method_cat`, `method_num`, and
-  `commensurable`.
+  The tibble contains `preset`, `method_cat`, `method_num`, and
+  `commensurable`. With `methods`, it also contains `label` and, if supplied
+  in any entry, `block_comm` and/or `comm_eps`.
 }
 \description{
 Construct a tibble of valid method specifications that can be passed to
@@ -40,23 +52,50 @@ Construct a tibble of valid method specifications that can be passed to
 multiple configurations.
 }
 \details{
-The resulting tibble combines preset-based specifications and custom
-component-based specifications built from the currently available
-categorical methods and numerical preprocessing options listed in
-[dist_methods_tbl()].
+Select named presets or construct custom specifications from the categorical
+methods and numerical preprocessing options listed in [dist_methods_tbl()].
+Alternatively, convert an explicit list into a benchmark specification table.
+This includes distance-only `methods` lists supplied to [compare_lovo_mdist()],
+with the same optional names and generated labels.
 
 
-`mode` defines the initial candidate pool. Any explicit argument filters
-supplied by the user are applied afterwards and therefore restrict the
-selected pool further.
+Rows with `preset = "custom"` use the explicit categorical, numerical, and
+commensurability options. Named presets determine those settings internally.
 
-With `mode = "response_aware_only"`, preset specifications and categorical
-methods are restricted to response-aware methods.
+With `commensurable = TRUE`, custom grids retain only `"none"` and
+`"pc_scores"` numerical preprocessing. Variable-wise affine scaling cancels
+under commensurability, so `"std"` and `"robust"` are omitted as redundant
+with `"none"`. Range scaling is also omitted from commensurable grids; it
+clips new observations outside the training range, so its equivalence on
+training data does not extend to all new observations. These restrictions
+affect grid construction, not the options accepted by [mdist()].
+
+Named preset rows retain `NA` in their component columns: their settings are
+determined by the preset. Supplying component filters without requesting
+custom rows gives an error rather than silently ignoring those filters.
+
+With `methods`, no combinations are generated and no explicit numerical
+scaling choices are removed. Supplied nonblank names must be unique and are
+preserved unchanged, even when generated labels would otherwise collide.
+Missing, `NA`, empty, and whitespace-only names are treated as unnamed.
+Named presets cannot also specify component arguments, since benchmarking uses the
+preset's settings. Custom `block_comm = TRUE` requires `method_num =
+"pc_scores"` and `commensurable = TRUE`. Response and clustering options
+belong in [benchmark_mdist()], not in individual list entries.
 }
 \examples{
 all_dist_method_specs()
-all_dist_method_specs(mode = "presets_only")
-all_dist_method_specs(mode = "response_aware_only")
-all_dist_method_specs(mode = "full", method_cat = c("tvd", "le_and_ho"))
+all_dist_method_specs(preset = c("gower", "u_indep", "u_dep"))
+all_dist_method_specs(preset = "all")
+all_dist_method_specs(preset = c("all", "custom"))
+all_dist_method_specs(method_cat = c("tvd", "le_and_ho"))
+
+variants <- list(
+  `My distance` = list(method_cat = "matching", method_num = "none", commensurable = TRUE),
+  list(method_cat = "matching", method_num = "robust", commensurable = FALSE),
+  list(preset = "gower")
+)
+# Labels: My distance, custom_1, gower
+all_dist_method_specs(methods = variants)
 
 }

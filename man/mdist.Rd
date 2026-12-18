@@ -9,7 +9,7 @@ mdist(
   new_data = NULL,
   response = NULL,
   method_cat = "tvd",
-  method_num = "std",
+  method_num = NULL,
   commensurable = TRUE,
   ncomp = NULL,
   threshold = NULL,
@@ -18,7 +18,9 @@ mdist(
   prop_nn = 0.1,
   score = "ba",
   decision = "prior_corrected",
-  gower_average = TRUE
+  gower_average = TRUE,
+  block_comm = FALSE,
+  comm_eps = NULL
 )
 }
 \arguments{
@@ -39,8 +41,10 @@ dissimilarity used when `preset = "custom"`. Common values include
 `"matching"` and `"tvd"`. Use [all_dist_method_specs()] to inspect
 available methods.}
 
-\item{method_num}{Character string specifying numerical-variable
-preprocessing. Supported values are `"none"` for no preprocessing,
+\item{method_num}{Character string or `NULL` specifying numerical-variable
+preprocessing. With the default `NULL` and `preset = "custom"`, resolves
+to `"none"` when `commensurable = TRUE` and `"std"` otherwise. Explicit
+choices are retained. Supported values are `"none"` for no preprocessing,
 `"std"` for standard-deviation scaling, `"range"` for range scaling,
 `"robust"` for inter-quartile-range-based scaling, and `"pc_scores"` for
 principal-component score scaling. This argument is used directly when
@@ -49,23 +53,27 @@ numeric, it can also override the default `"std"` preprocessing; in
 particular, `"none"` gives ordinary Euclidean distance on the original
 variables.}
 
-\item{commensurable}{Logical. If `TRUE`, dissimilarities are scaled so that
-the average contribution of each variable to the overall distance is equal
-to 1.}
+\item{commensurable}{Logical. If `TRUE`, by default each variable with a
+positive mean dissimilarity contributes 1 on average on the training data.
+Variable-specific means are computed from
+training pairs, before aggregation, and never from `new_data`. The current
+variable-wise convention includes the zero diagonal of the training square.
+See `block_comm` for an alternative numerical-block convention.}
 
 \item{ncomp}{Integer or `NULL`. Number of principal components to retain
-when `method_num = "pc_scores"`. If `NULL`, all available components are
-used unless `threshold` is supplied and supported by the underlying method.}
+when `method_num = "pc_scores"` or `preset = "u_dep_bw"`. If `NULL`, all
+available components are used unless `threshold` is supplied and supported
+by the underlying method.}
 
 \item{threshold}{Numeric or `NULL`. Optional cumulative variance threshold
-used when `method_num = "pc_scores"`.}
+used when `method_num = "pc_scores"` or `preset = "u_dep_bw"`.}
 
 \item{preset}{Character string specifying a predefined distance
 specification. Available values include `"custom"`, `"gower"`,
-`"unbiased_dependent"`, `"u_dep"`, `"u_indep"`, `"u_mix"`, `"hl"`,
+`"unbiased_dependent"`, `"u_dep"`, `"u_dep_bw"`, `"u_indep"`, `"u_mix"`, `"hl"`,
 `"gudmm"`, `"dkss"`, `"mod_gower"`, and `"euclidean"`.
 When `preset` is not `"custom"`, arguments such as `method_cat`,
-`method_num`, `commensurable`, and `interaction` are normally handled by
+`method_num`, `commensurable`, `block_comm`, and `interaction` are handled by
 the preset and user-supplied values are ignored. The exception is
 `method_num` for `preset = "euclidean"` when all predictors are numeric.}
 
@@ -88,6 +96,26 @@ the scale of [cluster::daisy()] with `metric = "gower"`. If `FALSE`,
 returns the sum of per-variable Gower contributions, equivalent to
 multiplying the averaged Gower dissimilarity by the number of active
 variables.}
+
+\item{block_comm}{Logical, default `FALSE`. With `method_num = "pc_scores"`
+and `commensurable = TRUE`, set `TRUE` to whiten the retained numerical
+PCs and scale their complete Manhattan distance as one block, rather than
+commensurating components separately. Its mean over distinct training
+pairs is the number of original numerical variables, also when components
+are dropped. Categorical contributions remain individually commensurated.
+The fitted transformation and block scale are reused for `new_data`.
+This option is enabled automatically by `preset = "u_dep_bw"`; other
+non-custom presets ignore it.}
+
+\item{comm_eps}{Optional positive finite number. With variable-wise
+commensurability, divide each dissimilarity by `max(m, comm_eps)`, where
+`m` is its training mean after preprocessing. This caps the weight at
+`1 / comm_eps`; a variable below the bound contributes less than 1 on
+average. The default `NULL` uses each positive mean unchanged and assigns
+weight 1 to an exactly zero mean. Choose the bound in the units of the
+dissimilarities, using training data only. It also applies to individual
+PC scores, but not to a jointly scaled numerical block. With
+`block_comm = TRUE`, only categorical variables use the bound.}
 }
 \value{
 An object of class `"MDist"`. The object contains the computed
@@ -113,6 +141,17 @@ was used.
 With `preset = "custom"`, users manually choose the numerical preprocessing,
 categorical dissimilarity, commensurability, and optional interaction term.
 
+For a factor with `q` observed levels, let `p_a` be the training proportion
+of level `a` and `s_a = sqrt(p_a * (1 - p_a))`. Before commensuration,
+the cost of a mismatch between levels `a` and `b` is
+`(1/s_a + 1/s_b) / sqrt(q)` for `"st_dev"`, `1 / (q * s_a * s_b)` for
+`"cat_dis"`, and `1 / (q * sqrt(p_a * p_b))` for `"mca"`. Matches cost zero.
+
+With `"custom"`, `"hl"` and the unbiased presets, factors with only one
+observed training level contribute zero, including for `new_data`. They
+are excluded before determining whether unsupervised `"tvd"` must fall
+back to matching. If all predictors are such factors, all distances are zero.
+
 The `"gower"` preset follows the usual Gower construction based on range
 scaling for continuous variables and matching dissimilarities for categorical
 variables. The `gower_average` argument controls whether the result is
@@ -120,10 +159,18 @@ averaged over variables or returned as a sum of variable-wise contributions.
 
 The `"u_dep"`, `"unbiased_dependent"`, `"u_indep"`, and `"u_mix"` presets are
 convenience specifications for unbiased or commensurable mixed-variable
-dissimilarities. The `"euclidean"` preset computes Euclidean distance after
+dissimilarities. The `"u_indep"` and `"u_mix"` presets use `method_num = "none"`,
+omitting redundant variable-wise standardization before commensurability.
+The `"u_dep_bw"` preset uses the same categorical
+construction as `"u_dep"`, but whitens the retained numerical principal
+components and scales their complete Manhattan distance by the number of
+original numerical variables divided by its mean over distinct training
+pairs. This is equivalent to `method_cat = "tvd"`,
+`method_num = "pc_scores"`, `commensurable = TRUE`, and `block_comm = TRUE`
+with `preset = "custom"`. The `"euclidean"` preset computes Euclidean distance after
 standardizing numerical variables and one-hot encoding and standardizing
-categorical variables. For numerical-only inputs, `"std"` remains the
-default, but `method_num` can be overridden. Setting `method_num = "none"`
+categorical variables. For numerical-only inputs to this preset, `"std"`
+remains the default, but `method_num` can be overridden. Setting `method_num = "none"`
 produces the same numerical distances as [stats::dist()] applied directly
 to the original variables. The `"gudmm"`, `"dkss"`, and `"mod_gower"`
 presets provide additional mixed-type distance constructions. Some presets
@@ -134,7 +181,8 @@ Use [all_dist_method_specs()] to inspect the available distance components
 and method specifications.
 }
 \examples{
-if (requireNamespace("palmerpenguins", quietly = TRUE)) {
+if (requireNamespace("palmerpenguins", quietly = TRUE) &&
+    requireNamespace("rsample", quietly = TRUE)) {
   data("penguins", package = "palmerpenguins")
 
   penguins_small <- palmerpenguins::penguins |>
@@ -171,6 +219,12 @@ if (requireNamespace("palmerpenguins", quietly = TRUE)) {
   )
 
   d_new
+
+  # Whitened-PC Manhattan distance with numerical-block commensurability
+  d_block <- mdist(
+    iris[, 1:4], method_num = "pc_scores",
+    commensurable = TRUE, block_comm = TRUE
+  )
 }
 
 }

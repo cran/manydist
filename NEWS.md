@@ -1,3 +1,83 @@
+# manydist 0.5.2
+
+## Breaking changes and new defaults
+
+- `summary()` replaces `benchmark_comparisons()`. Use
+  `pairs <- summary(result)` to retrieve the full, unrounded tibble of
+  pairwise comparisons. The `metric` and `digits` arguments affect only
+  the printed tables.
+- In `all_dist_method_specs()`, use `preset` instead of `mode`. The default
+  (`NULL`) generates custom combinations. Supply preset names or `"all"`
+  for named presets, and include `"custom"` to add custom combinations.
+  In grids and benchmark results, filter on `preset` instead of `spec_type`.
+- In leave-one-variable-out (LOVO) results and plots, use
+  `relative_distance` instead of `mad_normalized`. The calculation is
+  unchanged.
+- `benchmark_mdist()`, `lovo_mdist()` and `compare_lovo_mdist()` now skip
+  multidimensional scaling by default. Set `mds = TRUE` to compute
+  congruence and alienation.
+- For custom distances, `mdist()` now defaults to `method_num = "none"`
+  when `commensurable = TRUE` and `"std"` otherwise. The `"u_indep"` and
+  `"u_mix"` presets also skip redundant standardization. Generated
+  commensurable grids retain only `"none"` and `"pc_scores"`. Explicit
+  choices remain available in `mdist()`, including `"range"`, which clips
+  new values outside the training range.
+
+## Distance construction and prediction
+
+- The new `"u_dep_bw"` preset keeps the categorical dissimilarities of
+  `"u_dep"` but scales the Manhattan distance across all retained whitened
+  principal components as one block. Its mean over distinct training pairs
+  equals the original number of numerical variables. Use `ncomp` or
+  `threshold` to select components. For custom distances in `mdist()` and
+  `step_mdist()`, combine `block_comm = TRUE` with `method_num = "pc_scores"`
+  and `commensurable = TRUE`.
+- In `mdist()` and `step_mdist()`, set `comm_eps` to a positive value to
+  cap individual variable weights at `1 / comm_eps`. The default (`NULL`)
+  leaves weights uncapped. The cap does not apply to a jointly scaled
+  numerical block.
+- The new `knn_dist()` predicts classes, class probabilities or numerical
+  outcomes from precomputed test-to-training distances. Alternatively,
+  supply training data and `new_data` to compute distances with `mdist()`.
+  Use `response` to select the outcome column and `dist_args` to specify
+  the distance.
+
+## Diagnostics and benchmarking
+
+- `all_dist_method_specs(methods = variants)` and `compare_lovo_mdist()`
+  can share a list of distance specifications. Both preserve supplied
+  names, use preset names for unnamed presets and assign labels such as
+  `custom_1` to unnamed custom specifications.
+- Benchmark summaries and heatmaps show each pair once, omitting the
+  diagonal and empty margins. Adjusted Rand index heatmaps use a fixed
+  colour scale from 0 to 1. Negative values retain their labels and use
+  the low-end colour.
+- In LOVO plots, `reorder = TRUE` ranks variables within each variable type.
+- `print()` for `MDist` objects shows principal-component settings only
+  when relevant and omits unset inertia thresholds.
+
+## Bug fixes
+
+- `mdist()` and `step_mdist()` now use only training observations to
+  estimate commensurability weights, medians and interquartile ranges.
+  Test observations no longer influence these estimates.
+- Gower averages for new observations now use the number of original
+  predictors, not the number of dummy columns. Fixed spurious zero
+  test-to-training distances for `HLeucl` and `"hl"` with larger training sets.
+- Corrected the weighting of indicator mismatches in `"st_dev"` and
+  restored the scaling by the number of observed levels in `"mca"`.
+  Commensurable `"mca"` distances now retain category-frequency adjustments
+  instead of reducing to simple matching.
+- Factors with a single observed training level now contribute zero in
+  custom, Hennig-Liao and unbiased distances.
+- Fixed nearest-neighbour indexing for a single test observation and
+  probability output for a single outcome level.
+
+## Dependencies
+
+- Removed unused imports of `distances` and `readr` and unused suggested
+  packages. `rsample` and `tune` are now optional.
+
 # manydist 0.5.1
 
 ## Benchmarking and diagnostics

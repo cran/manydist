@@ -7,6 +7,7 @@
 compare_lovo_mdist(
   x,
   methods,
+  mds = FALSE,
   dims = 2,
   keep_dist = FALSE,
   .progress = FALSE,
@@ -16,27 +17,32 @@ compare_lovo_mdist(
 \arguments{
 \item{x}{A data frame or tibble containing the predictors.}
 
-\item{methods}{A **named list** describing the distance specifications
-to compare. Each element must be a list of arguments passed to
-\code{\link{lovo_mdist}}.
+\item{methods}{A list describing the distance specifications to compare.
+Each element must be a list of arguments passed to \code{\link{lovo_mdist}}.
+Outer names are optional: supplied nonblank names are preserved and must be
+unique; unnamed custom specifications receive \code{custom_1},
+\code{custom_2}, and so on, and unnamed presets use their preset names.
+Missing, \code{NA}, empty, and whitespace-only names are treated as unnamed.
+Generated labels avoid collisions with all supplied names and earlier
+generated labels, just as in \code{\link{all_dist_method_specs}}.
 
 For example:
 
 \preformatted{
 methods = list(
-  gower = list(preset = "gower"),
-  u_dep = list(preset = "unbiased_dependent"),
-  custom = list(
-    preset = "custom",
-    method_cat = "matching",
-    method_num = "std",
-    commensurable = TRUE
-  )
+  `My distance` = list(method_cat = "matching", commensurable = TRUE),
+  list(method_cat = "matching", method_num = "robust", commensurable = FALSE),
+  list(preset = "gower")
 )
-}}
+}
+The labels for this example are \code{My distance}, \code{custom_1}, and
+\code{gower}. Naming does not change the distance settings or computations.}
+
+\item{mds}{Logical. If `TRUE`, compute MDS-based congruence and alienation
+diagnostics for every distance specification. The default is `FALSE`.}
 
 \item{dims}{Number of dimensions used for the MDS configuration when
-computing congruence-based diagnostics.}
+`mds = TRUE`. Ignored when `mds = FALSE`.}
 
 \item{keep_dist}{Logical; if \code{TRUE}, distance matrices from the
 LOVO computations are retained. This increases memory usage.}
@@ -55,8 +61,10 @@ An object of class \code{MDistLOVOCompare} containing:
 
 \describe{
 \item{results}{A tibble with one row per method-variable combination.}
-\item{methods}{The list of distance specifications used.}
-\item{dims}{Number of MDS dimensions used.}
+\item{methods}{The list of distance specifications used, with supplied or
+generated display names.}
+\item{mds}{Whether MDS diagnostics were computed.}
+\item{dims}{Number of MDS dimensions used, or `NULL` when `mds = FALSE`.}
 \item{n_obs}{Number of observations in the dataset.}
 }
 }
@@ -70,14 +78,19 @@ For each distance specification, the function:
 \enumerate{
 \item Computes the full mixed-type distance using \code{mdist()}.
 \item Recomputes the distance repeatedly leaving out one variable at a time.
-\item Measures the impact of each variable using metrics such as
-mean absolute deviation (MAD), congruence-based diagnostics, and,
-when requested, clustering-based agreement measures.
+\item Measures the impact of each variable using mean absolute deviation
+(MAD) and, when requested, MDS- or clustering-based diagnostics.
 }
 
 The results are combined across methods and returned as an
 \code{MDistLOVOCompare} object, which supports
 \code{print()}, \code{summary()}, and \code{ggplot2::autoplot()}.
+
+In \code{autoplot()}, \code{reorder = TRUE} ranks variables by the selected
+metric averaged across methods, separately within each variable type.
+Categorical variables precede numerical variables, preserving the blue/red
+background bands. \code{top_n} still selects variables globally before
+ordering. If type information is absent, ordering is global.
 }
 \examples{
 \dontrun{

@@ -5,20 +5,27 @@ MDistLOVOCompare <- R6::R6Class(
   public = list(
     results = NULL,
     methods = NULL,
+    mds     = NULL,
     dims    = NULL,
     n_obs   = NULL,
 
-    initialize = function(results, methods, dims = 2, n_obs = NA_integer_) {
+    initialize = function(results, methods, mds = FALSE, dims = 2,
+                          n_obs = NA_integer_) {
       self$results <- tibble::as_tibble(results)
       self$methods <- methods
-      self$dims    <- dims
+      self$mds     <- mds
+      self$dims    <- if (isTRUE(mds)) dims else NULL
       self$n_obs   <- n_obs
     },
 
     print = function(...) {
       cat("MDistLOVOCompare object\n")
       cat("  methods:", paste(names(self$methods), collapse = ", "), "\n")
-      cat("  dims   :", self$dims, "\n")
+      if (isTRUE(self$mds)) {
+        cat("  MDS diagnostics :", self$dims, "dimensions\n")
+      } else {
+        cat("  MDS diagnostics : not computed\n")
+      }
       cat("  n_obs  :", self$n_obs, "\n")
       cat("  rows   :", nrow(self$results), "\n\n")
 
@@ -36,8 +43,6 @@ MDistLOVOCompare <- R6::R6Class(
       }
       if ("relative_distance" %in% names(r)) {
         top_cols <- c(top_cols, "relative_distance")
-      } else if ("mad_normalized" %in% names(r)) {
-        top_cols <- c(top_cols, "mad_normalized")
       }
       top_cols <- c(top_cols, "mad_importance")
 
@@ -77,19 +82,38 @@ MDistLOVOCompare <- R6::R6Class(
           mad_max  = max(mad_importance, na.rm = TRUE),
           mad_mean = mean(mad_importance, na.rm = TRUE),
 
-          rel_min  = min(dplyr::coalesce(.data$relative_distance, .data$mad_normalized), na.rm = TRUE),
-          rel_max  = max(dplyr::coalesce(.data$relative_distance, .data$mad_normalized), na.rm = TRUE),
-          rel_mean = mean(dplyr::coalesce(.data$relative_distance, .data$mad_normalized), na.rm = TRUE),
-
-          mds_min  = min(dplyr::coalesce(.data$mds_congruence, .data$cc_importance), na.rm = TRUE),
-          mds_max  = max(dplyr::coalesce(.data$mds_congruence, .data$cc_importance), na.rm = TRUE),
-          mds_mean = mean(dplyr::coalesce(.data$mds_congruence, .data$cc_importance), na.rm = TRUE),
-
-          ac_min   = min(ac_importance, na.rm = TRUE),
-          ac_max   = max(ac_importance, na.rm = TRUE),
-          ac_mean  = mean(ac_importance, na.rm = TRUE),
+          rel_min  = min(.data$relative_distance, na.rm = TRUE),
+          rel_max  = max(.data$relative_distance, na.rm = TRUE),
+          rel_mean = mean(.data$relative_distance, na.rm = TRUE),
           .groups = "drop"
         )
+
+      mds_metric <- if ("mds_congruence" %in% names(r)) {
+        "mds_congruence"
+      } else if ("cc_importance" %in% names(r)) {
+        "cc_importance"
+      } else {
+        NULL
+      }
+
+      if (!is.null(mds_metric) && "ac_importance" %in% names(r) &&
+          !all(is.na(r[[mds_metric]]))) {
+        out <- out |>
+          dplyr::left_join(
+            r |>
+              dplyr::group_by(method) |>
+              dplyr::summarise(
+                mds_min  = min(.data[[mds_metric]], na.rm = TRUE),
+                mds_max  = max(.data[[mds_metric]], na.rm = TRUE),
+                mds_mean = mean(.data[[mds_metric]], na.rm = TRUE),
+                ac_min   = min(ac_importance, na.rm = TRUE),
+                ac_max   = max(ac_importance, na.rm = TRUE),
+                ac_mean  = mean(ac_importance, na.rm = TRUE),
+                .groups = "drop"
+              ),
+            by = "method"
+          )
+      }
 
       if ("ari_pam" %in% names(r) && !all(is.na(r$ari_pam))) {
         out <- out |>
@@ -147,7 +171,11 @@ MDistLOVOCompare <- R6::R6Class(
 
       cat("Summary of MDistLOVOCompare\n")
       cat("  methods:", paste(names(self$methods), collapse = ", "), "\n")
-      cat("  dims   :", self$dims, "\n")
+      if (isTRUE(self$mds)) {
+        cat("  MDS diagnostics :", self$dims, "dimensions\n")
+      } else {
+        cat("  MDS diagnostics : not computed\n")
+      }
       cat("  n_obs  :", self$n_obs, "\n\n")
       print(out, n = nrow(out))
       invisible(out)
@@ -155,7 +183,7 @@ MDistLOVOCompare <- R6::R6Class(
 
     autoplot = function(metric = c("relative_distance", "mad_importance",
                                    "mds_congruence", "ac_importance",
-                                   "cc_importance", "mad_normalized",
+                                   "cc_importance",
                                    "ari_pam", "ari_hclust", "ari_spectral",
                                    "pam_importance", "hclust_importance", "spectral_importance"),
                         reorder = FALSE,
@@ -169,7 +197,6 @@ MDistLOVOCompare <- R6::R6Class(
         mds_congruence    = "MDS congruence",
         ac_importance     = "Alienation coefficient",
         cc_importance     = "Congruence coefficient",
-        mad_normalized    = "Normalized MAD importance",
         ari_pam           = "ARI vs full PAM partition",
         ari_hclust        = "ARI vs full HCLUST partition",
         ari_spectral      = "ARI vs full spectral partition",
@@ -181,6 +208,16 @@ MDistLOVOCompare <- R6::R6Class(
       df <- self$results
 
       if (!(metric %in% names(df))) {
+        if (metric %in% c("mds_congruence", "cc_importance", "ac_importance") &&
+            !isTRUE(self$mds)) {
+          stop(
+            sprintf(
+              "Metric '%s' is unavailable because MDS diagnostics were not computed. Re-run with `mds = TRUE`.",
+              metric
+            ),
+            call. = FALSE
+          )
+        }
         stop(sprintf("Metric '%s' not found in results.", metric))
       }
 
@@ -222,13 +259,26 @@ MDistLOVOCompare <- R6::R6Class(
             .groups = "drop"
           )
 
+        if ("variable_type" %in% names(df)) {
+          ord_df <- ord_df |>
+            dplyr::left_join(
+              dplyr::distinct(df, variable, variable_type),
+              by = "variable"
+            ) |>
+            dplyr::mutate(
+              type_order = match(variable_type, c("categorical", "numeric"))
+            )
+        } else {
+          ord_df$type_order <- 1L
+        }
+
         if (smaller_is_stronger) {
           ord <- ord_df |>
-            dplyr::arrange(avg_metric) |>
+            dplyr::arrange(type_order, avg_metric) |>
             dplyr::pull(variable)
         } else {
           ord <- ord_df |>
-            dplyr::arrange(dplyr::desc(avg_metric)) |>
+            dplyr::arrange(type_order, dplyr::desc(avg_metric)) |>
             dplyr::pull(variable)
         }
       } else if ("variable_type" %in% names(df)) {
@@ -361,38 +411,48 @@ MDistLOVOCompare <- R6::R6Class(
 #' \enumerate{
 #' \item Computes the full mixed-type distance using \code{mdist()}.
 #' \item Recomputes the distance repeatedly leaving out one variable at a time.
-#' \item Measures the impact of each variable using metrics such as
-#' mean absolute deviation (MAD), congruence-based diagnostics, and,
-#' when requested, clustering-based agreement measures.
+#' \item Measures the impact of each variable using mean absolute deviation
+#' (MAD) and, when requested, MDS- or clustering-based diagnostics.
 #' }
 #'
 #' The results are combined across methods and returned as an
 #' \code{MDistLOVOCompare} object, which supports
 #' \code{print()}, \code{summary()}, and \code{ggplot2::autoplot()}.
 #'
+#' In \code{autoplot()}, \code{reorder = TRUE} ranks variables by the selected
+#' metric averaged across methods, separately within each variable type.
+#' Categorical variables precede numerical variables, preserving the blue/red
+#' background bands. \code{top_n} still selects variables globally before
+#' ordering. If type information is absent, ordering is global.
+#'
 #' @param x A data frame or tibble containing the predictors.
 #'
-#' @param methods A **named list** describing the distance specifications
-#' to compare. Each element must be a list of arguments passed to
-#' \code{\link{lovo_mdist}}.
+#' @param methods A list describing the distance specifications to compare.
+#' Each element must be a list of arguments passed to \code{\link{lovo_mdist}}.
+#' Outer names are optional: supplied nonblank names are preserved and must be
+#' unique; unnamed custom specifications receive \code{custom_1},
+#' \code{custom_2}, and so on, and unnamed presets use their preset names.
+#' Missing, \code{NA}, empty, and whitespace-only names are treated as unnamed.
+#' Generated labels avoid collisions with all supplied names and earlier
+#' generated labels, just as in \code{\link{all_dist_method_specs}}.
 #'
 #' For example:
 #'
 #' \preformatted{
 #' methods = list(
-#'   gower = list(preset = "gower"),
-#'   u_dep = list(preset = "unbiased_dependent"),
-#'   custom = list(
-#'     preset = "custom",
-#'     method_cat = "matching",
-#'     method_num = "std",
-#'     commensurable = TRUE
-#'   )
+#'   `My distance` = list(method_cat = "matching", commensurable = TRUE),
+#'   list(method_cat = "matching", method_num = "robust", commensurable = FALSE),
+#'   list(preset = "gower")
 #' )
 #' }
+#' The labels for this example are \code{My distance}, \code{custom_1}, and
+#' \code{gower}. Naming does not change the distance settings or computations.
+#'
+#' @param mds Logical. If `TRUE`, compute MDS-based congruence and alienation
+#' diagnostics for every distance specification. The default is `FALSE`.
 #'
 #' @param dims Number of dimensions used for the MDS configuration when
-#' computing congruence-based diagnostics.
+#' `mds = TRUE`. Ignored when `mds = FALSE`.
 #'
 #' @param keep_dist Logical; if \code{TRUE}, distance matrices from the
 #' LOVO computations are retained. This increases memory usage.
@@ -410,8 +470,10 @@ MDistLOVOCompare <- R6::R6Class(
 #'
 #' \describe{
 #' \item{results}{A tibble with one row per method-variable combination.}
-#' \item{methods}{The list of distance specifications used.}
-#' \item{dims}{Number of MDS dimensions used.}
+#' \item{methods}{The list of distance specifications used, with supplied or
+#' generated display names.}
+#' \item{mds}{Whether MDS diagnostics were computed.}
+#' \item{dims}{Number of MDS dimensions used, or `NULL` when `mds = FALSE`.}
 #' \item{n_obs}{Number of observations in the dataset.}
 #' }
 #'
@@ -444,12 +506,28 @@ MDistLOVOCompare <- R6::R6Class(
 #' @export
 compare_lovo_mdist <- function(x,
                                methods,
+                               mds = FALSE,
                                dims = 2,
                                keep_dist = FALSE,
                                .progress = FALSE,
                                ...) {
-  if (!is.list(methods) || is.null(names(methods)) || any(names(methods) == "")) {
-    stop("`methods` must be a named list.")
+  dims_supplied <- !missing(dims)
+
+  labels <- .method_list_labels(methods)
+  if (length(methods) == 0L) {
+    stop("`methods` must contain at least one specification.", call. = FALSE)
+  }
+  if (any(!vapply(methods, function(entry) is.list(entry) && !is.data.frame(entry), logical(1)))) {
+    stop("Each element of `methods` must be a list of arguments.", call. = FALSE)
+  }
+  names(methods) <- labels
+
+  if (!is.logical(mds) || length(mds) != 1L || is.na(mds)) {
+    stop("mds must be a single TRUE/FALSE value.")
+  }
+
+  if (!mds && dims_supplied) {
+    warning("`dims` is ignored when `mds = FALSE`.", call. = FALSE)
   }
 
   x <- tibble::as_tibble(x)
@@ -469,7 +547,8 @@ compare_lovo_mdist <- function(x,
     }
 
     args <- c(
-      list(x = x, dims = dims, keep_dist = keep_dist),
+      list(x = x, mds = mds, keep_dist = keep_dist),
+      if (isTRUE(mds)) list(dims = dims) else list(),
       list(...),
       method_args
     )
@@ -487,6 +566,7 @@ compare_lovo_mdist <- function(x,
   MDistLOVOCompare$new(
     results = res,
     methods = methods,
+    mds = mds,
     dims = dims,
     n_obs = nrow(x)
   )
